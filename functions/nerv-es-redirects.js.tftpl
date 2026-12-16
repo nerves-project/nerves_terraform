@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// nerv.es shortlinks, rendered from local.nerv_es_redirects in nerv-es-redirects.tf.
+// Paths match without a trailing slash.
+var redirects = ${redirects};
+
+var fallback = 'https://nerves-project.org/';
+
+// CloudFront passes query values as received, still URL-encoded.
+function queryString(querystring) {
+    var parts = [];
+    Object.keys(querystring || {}).forEach(function (key) {
+        var param = querystring[key];
+        var values = param.multiValue ? param.multiValue : [param];
+        values.forEach(function (v) {
+            parts.push(v.value === '' ? key : key + '=' + v.value);
+        });
+    });
+    return parts.join('&');
+}
+
+function withQuery(target, query) {
+    if (!query) {
+        return target;
+    }
+    var hash = target.indexOf('#');
+    var base = hash === -1 ? target : target.slice(0, hash);
+    var fragment = hash === -1 ? '' : target.slice(hash);
+    return base + (base.indexOf('?') === -1 ? '?' : '&') + query + fragment;
+}
+
+function handler(event) {
+    var request = event.request;
+    var path = request.uri.replace(/\/+$/, '');
+    var target = redirects[path];
+    var location = target ? withQuery(target, queryString(request.querystring)) : fallback;
+
+    return {
+        statusCode: 301,
+        statusDescription: 'Moved Permanently',
+        headers: {
+            location: { value: location },
+            // Browsers keep a 301 forever without this, so shortlink edits would never reach them.
+            'cache-control': { value: 'max-age=3600' },
+        },
+    };
+}

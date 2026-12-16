@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: Run Smoke Tests
+description: Runs smoke/smoke_test.exs against the live services, checking DNS against the OpenTofu outputs
+
+inputs:
+  aws_role_arn:
+    description: "AWS role ARN to assume for the state read and the mail checks"
+    required: true
+  mode:
+    description: "deploy (right after an apply: slow async state only warns) or drift (fails on it)"
+    required: true
+  github_token:
+    description: "GitHub token for the OpenTofu release lookup (avoids the unauthenticated API rate limit)"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    # Before the credentials step, so the setup action never sees them.
+    - name: Setup Erlang And Elixir
+      uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+      with:
+        version-file: .tool-versions
+        version-type: strict
+        install-hex: false
+        install-rebar: false
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ inputs.aws_role_arn }}
+        aws-region: us-east-1
+
+    # dflook reads only a terraform entry from .tool-versions, so pass the opentofu one on.
+    - name: Read OpenTofu Version
+      shell: bash
+      run: awk '$1 == "opentofu" {print "OPENTOFU_VERSION=" $2}' "$GITHUB_WORKSPACE/.tool-versions" >> "$GITHUB_ENV"
+
+    - name: OpenTofu Output
+      uses: dflook/tofu-output@79f5835dfbb7191a8b11b44c3a00634a2e9f2721 # v3.1.3
+      id: outputs
+      with:
+        variables: aws_profile = null
+      env:
+        GITHUB_DOT_COM_TOKEN: ${{ inputs.github_token }}
+
+    - name: Smoke Test
+      shell: bash
+      env:
+        TOFU_OUTPUTS: ${{ steps.outputs.outputs.json_output_path }}
+        SMOKE_MODE: ${{ inputs.mode }}
+      run: elixir "$GITHUB_WORKSPACE/smoke/smoke_test.exs"

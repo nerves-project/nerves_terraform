@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # The updates workflow runs CI on its own PR branch, see docs/ci-cd.md.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Silences git's defaultBranchName hint during actions/checkout.
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: advice.defaultBranchName
+  GIT_CONFIG_VALUE_0: "false"
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: opentofu
+          env: false
+
+      - name: OpenTofu Format Check
+        run: tofu fmt -check -recursive
+
+  validate:
+    name: Validate (${{ matrix.dir }})
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [".", bootstrap/state, bootstrap/ci, github]
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+
+    # One root config for every module, wherever tflint runs from.
+    env:
+      TFLINT_CONFIG_FILE: ${{ github.workspace }}/.tflint.hcl
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: opentofu tflint
+          env: false
+
+      # -backend=false: CI never touches state or cloud credentials.
+      - name: OpenTofu Init
+        run: tofu init -backend=false -input=false
+
+      # Warnings fail the job too, so deprecations get fixed before they break.
+      - name: OpenTofu Validate
+        run: |
+          tofu validate -json > "$RUNNER_TEMP/validate.json" || true
+          jq -r '.diagnostics[] | "\(.severity): \(.summary)\n  \(.range.filename // "-"):\(.range.start.line // "-")\n  \(.detail // "")"' "$RUNNER_TEMP/validate.json"
+          jq -e '.valid and .warning_count == 0' "$RUNNER_TEMP/validate.json" > /dev/null
+
+      - name: OpenTofu Test
+        run: |
+          tofu test -no-color 2>&1 | tee "$RUNNER_TEMP/test.log"
+          ! grep -q 'Warning:' "$RUNNER_TEMP/test.log"
+
+      - name: TFLint Init
+        run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: TFLint
+        run: tflint -f compact
+
+  node-test:
+    name: Node Test
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Node major matches the mail forwarder's nodejs24.x Lambda runtime.
+      - name: Setup Tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: nodejs
+          env: false
+
+      - name: Node Test
+        run: node --test "functions/**/*.test.js"
+
+  reuse:
+    name: REUSE Lint
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: REUSE Lint
+        uses: ./.github/actions/reuse/lint
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: trivy
+          env: false
+
+      # Checks embedded in the pinned trivy, so results change only when .tool-versions does.
+      - name: Trivy Scan (MEDIUM, LOW)
+        run: trivy config --skip-check-update --ignorefile .trivyignore.yaml --severity MEDIUM,LOW .
+
+      - name: Trivy Scan (HIGH, CRITICAL)
+        run: trivy config --skip-check-update --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 .

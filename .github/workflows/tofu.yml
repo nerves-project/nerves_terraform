@@ -1,0 +1,251 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: tofu
+
+# Plan on PRs, apply on push to main, then smoke tests; weekly drift check and smoke tests on main. See docs/ci-cd.md.
+on:
+  # No paths filter: the changes job decides what runs, so Gate reports on every PR.
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changes
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tofu: ${{ steps.filter.outputs.tofu }}
+
+    steps:
+      # Full history so a push compares against its before commit locally, without fetching.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Root module inputs only: bootstrap/ and github/ are applied by hand.
+      - name: Detect OpenTofu Changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            tofu:
+              - "*.tf"
+              - .terraform.lock.hcl
+              - .tool-versions
+              - functions/**
+              - .github/workflows/tofu.yml
+              - .github/actions/tofu/**
+
+  plan:
+    name: Plan
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.tofu == 'true'
+    runs-on: ubuntu-24.04
+    # Per-PR group: a shared group would let a queued PR plan replace a queued apply.
+    # Plan vs apply contention is handled by the S3 state lock.
+    concurrency:
+      group: tofu-plan-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        timeout-minutes: 1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # dflook reads only a terraform entry from .tool-versions, so pass the opentofu one on.
+      - name: Read OpenTofu Version
+        run: awk '$1 == "opentofu" {print "OPENTOFU_VERSION=" $2}' .tool-versions >> "$GITHUB_ENV"
+
+      - name: OpenTofu Plan
+        uses: dflook/tofu-plan@0f690c855ee068cc5d4e0b9f3373b9b7990e73e0 # v3.1.3
+        id: plan
+        with:
+          # null drops the local "nerves" profile so the provider uses the OIDC env credentials.
+          variables: aws_profile = null
+        env:
+          TERRAFORM_ACTIONS_GITHUB_TOKEN: ${{ github.token }}
+          # Authenticates the OpenTofu release lookup; unauthenticated calls hit the shared runner IP rate limit.
+          GITHUB_DOT_COM_TOKEN: ${{ github.token }}
+
+  # The one required PR check from this workflow: fails if a job failed or was cancelled, passes if it succeeded or was allowed to skip.
+  gate:
+    name: Gate
+    needs: [changes, plan]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: {}
+
+    steps:
+      - name: Check Job Results
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
+          allowed-skips: plan
+
+  apply:
+    name: Apply
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.tofu == 'true'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: tofu-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write # tofu-apply reads and updates the PR plan comment
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Apply OpenTofu
+        uses: ./.github/actions/tofu/apply
+        with:
+          aws_role_arn: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          github_token: ${{ github.token }}
+
+  smoke:
+    name: Smoke Test
+    needs: apply
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Smoke Test
+        uses: ./.github/actions/smoke/run
+        with:
+          aws_role_arn: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          mode: deploy
+          github_token: ${{ github.token }}
+
+  # In tofu.yml, not its own workflow: the CI roles trust only this file.
+  drift:
+    name: Drift
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: tofu-drift
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        timeout-minutes: 1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Read OpenTofu Version
+        run: awk '$1 == "opentofu" {print "OPENTOFU_VERSION=" $2}' .tool-versions >> "$GITHUB_ENV"
+
+      - name: OpenTofu Check
+        uses: dflook/tofu-check@f2df6c7eb3317b851fcb85fd4d49c93a14323531 # v3.1.3
+        id: check
+        continue-on-error: true
+        with:
+          variables: aws_profile = null
+        env:
+          GITHUB_DOT_COM_TOKEN: ${{ github.token }}
+
+      - name: Report Drift
+        if: steps.check.outputs.failure-reason == 'changes-to-apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue=$(gh issue list --label drift --state open --json number --jq '.[0].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Still drifting: $RUN_URL"
+          else
+            gh label create drift --color D93F0B --description "Live AWS differs from main" --force
+            gh issue create --title "Drift detected" --label drift \
+              --body "\`tofu plan\` on \`main\` shows changes: $RUN_URL"
+          fi
+
+      - name: Close Drift Issue
+        if: steps.check.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue list --label drift --state open --json number --jq '.[].number' |
+            xargs -r -I{} gh issue close {} --comment "No drift: $RUN_URL"
+
+      - name: Smoke Test
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/smoke/run
+        with:
+          aws_role_arn: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          mode: drift
+          github_token: ${{ github.token }}
+        env:
+          TLS_EXPIRY_REPORT: ${{ runner.temp }}/tls-expiry
+
+      # No report file means the smoke tests never ran, so the issue is left as is.
+      - name: Report TLS Expiry
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: ${{ runner.temp }}/tls-expiry
+        run: |
+          [ -f "$REPORT" ] || exit 0
+          issue=$(gh issue list --label tls --state open --json number --jq '.[0].number')
+          if [ ! -s "$REPORT" ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --comment "Certificates valid: $RUN_URL"
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$(cat "$REPORT")"$'\n\n'"$RUN_URL"
+          else
+            gh label create tls --color D93F0B --description "TLS certificate expiring" --force
+            gh issue create --title "TLS certificate expiring" --label tls \
+              --body "$(cat "$REPORT")"$'\n\n'"$RUN_URL"
+          fi
+
+      - name: Fail On Check Error
+        if: steps.check.outcome == 'failure' && steps.check.outputs.failure-reason != 'changes-to-apply'
+        run: exit 1

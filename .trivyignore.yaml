@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Accepted Trivy findings. Each entry covers only the files listed.
+misconfigurations:
+  # AWS-0012: CloudFront serves plain HTTP as well as HTTPS.
+  - id: AWS-0012
+    paths: ["whenwhere.tf"]
+    statement: Devices ask whenwhere for the time before their clock is set, and a device with a wrong clock cannot check an HTTPS certificate, so plain HTTP must keep working.
+
+  # AWS-0012: CloudFront serves plain HTTP as well as HTTPS.
+  - id: AWS-0012
+    paths: ["dl.tf"]
+    statement: "Temporary: kept until Frank confirms whether any download client still needs plain HTTP."
+
+  # AWS-0320: The S3 bucket name contains dots, which breaks HTTPS on S3's own web address.
+  - id: AWS-0320
+    paths: ["dl.tf"]
+    statement: The bucket is named after its domain and S3 buckets cannot be renamed. Downloads go through CloudFront, not S3's own address, so the dots cause no problem.
+
+  # AWS-0132: The S3 bucket is encrypted with a key that S3 manages, not one we manage ourselves.
+  - id: AWS-0132
+    paths: ["dl.tf", "mail.tf", "whenwhere.tf", "bootstrap/state/main.tf"]
+    statement: The data is still encrypted at rest and access is controlled by IAM. Our own key costs 1 USD a month each and a wrong key policy could lock us out of the bucket.
+
+  # AWS-0011: The CloudFront distribution has no web application firewall (WAF) in front.
+  - id: AWS-0011
+    paths: ["dl.tf", "whenwhere.tf", "nerv-es.tf"]
+    statement: dl serves public files, whenwhere returns the time and nerv.es only redirects; none has logins or forms for a firewall to protect. A WAF has a monthly cost and is a separate decision.
+
+  # AWS-0095: The SNS topic that sends alert emails is not encrypted at rest.
+  - id: AWS-0095
+    paths: ["alerts.tf"]
+    statement: CloudWatch alarms can publish to an encrypted topic only if we create and pay for our own key. The messages only say which alarm fired, so that is not worth it.
+
+  # GIT-0001: The GitHub repository is public.
+  - id: GIT-0001
+    paths: ["github/repository.tf"]
+    statement: Nerves is an open source project, so this code is public on purpose. The repo holds no secrets.

@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+terraform {
+  required_version = "~> 1.13.0"
+
+  required_providers {
+    github = {
+      source  = "integrations/github"
+      version = "~> 6.13"
+    }
+  }
+}

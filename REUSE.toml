@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: None
+#
+# SPDX-License-Identifier: CC0-1.0
+version = 1
+
+[[annotations]]
+path = [
+ "**/.terraform.lock.hcl",
+ "NOTICE",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "None"
+SPDX-License-Identifier = "CC0-1.0"
+
+
+[[annotations]]
+path = "functions/mail-forwarder/LICENSE-MIT"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2015 Joe Turgeon"
+SPDX-License-Identifier = "MIT"
+
+
+[[annotations]]
+path = "docs/images/beamops-logo*.svg"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 BEAMOps Software Consultancy Limited"
+SPDX-License-Identifier = "LicenseRef-BEAMOps-Logo"

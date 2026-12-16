@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: Apply OpenTofu
+description: Applies the plan approved on the merged PR with AWS OIDC credentials
+
+inputs:
+  aws_role_arn:
+    description: "AWS role ARN to assume"
+    required: true
+  github_token:
+    description: "GitHub token for the dflook actions (reads and updates the PR plan comment, looks up the OpenTofu release)"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ inputs.aws_role_arn }}
+        aws-region: us-east-1
+
+    # dflook reads only a terraform entry from .tool-versions, so pass the opentofu one on.
+    - name: Read OpenTofu Version
+      shell: bash
+      run: awk '$1 == "opentofu" {print "OPENTOFU_VERSION=" $2}' "$GITHUB_WORKSPACE/.tool-versions" >> "$GITHUB_ENV"
+
+    # No auto_approve: applies only if the fresh plan matches the merged PR's plan comment.
+    - name: OpenTofu Apply
+      uses: dflook/tofu-apply@cf65a333228c1a4faa7f95bdd4328bf17513e638 # v3.1.3
+      id: apply
+      with:
+        variables: aws_profile = null # must match the plan inputs
+      env:
+        TERRAFORM_ACTIONS_GITHUB_TOKEN: ${{ inputs.github_token }}
+        GITHUB_DOT_COM_TOKEN: ${{ inputs.github_token }}

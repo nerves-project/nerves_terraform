@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: None
+#
+# SPDX-License-Identifier: CC0-1.0
+#
+# opentofu, awscli, tflint, nodejs, erlang, elixir and trivy are pinned in .tool-versions (mise reads it too). https://mise.jdx.dev
+
+# Shared AWS env, single source of truth.
+[env]
+_.source = "scripts/nerves_aws_env.sh"

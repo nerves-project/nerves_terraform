@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: None
+#
+# SPDX-License-Identifier: CC0-1.0
+#
+opentofu 1.13.11
+awscli 2.43.7
+tflint 0.66.0
+nodejs 24.24.0
+erlang 29.2
+elixir 1.20.5-otp-29
+trivy 0.77.0

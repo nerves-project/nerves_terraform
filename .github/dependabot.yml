@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: None
+#
+# SPDX-License-Identifier: CC0-1.0
+#
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*/*
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: opentofu
+    directories:
+      - /
+      - /bootstrap/state
+      - /bootstrap/ci
+      - /github
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      providers:
+        update-types:
+          - minor
+          - patch

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: None
+#
+# SPDX-License-Identifier: CC0-1.0
+#
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+.build/
+
+# Secrets
+*.pem
+.env
+.env.*
+secrets.*.yaml
+
+# Local mise overrides (e.g. personal AWS role)
+mise.local.toml
+
+# Local call prep — never push
+_prep/
+
+# Local working checklist, not for the shared repo
+TODO.md
+
+# Local smoke test input, see docs/ci-cd.md.
+outputs.json

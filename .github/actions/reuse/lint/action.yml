@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: REUSE Lint
+description: Fails if any file lacks SPDX copyright and licence information, see REUSE.toml
+
+runs:
+  using: "composite"
+  steps:
+    # The official action from reuse.software/dev, so CI matches the third-party REUSE check.
+    - name: REUSE Lint
+      uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0

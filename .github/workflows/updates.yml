@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 BEAMOps Software Consultancy Limited
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+name: updates
+
+# Weekly PR that bumps .tool-versions. See docs/ci-cd.md.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    name: Update Tool Versions
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write # dispatches ci.yml on the PR branch
+      contents: write
+      pull-requests: write
+
+    env:
+      BRANCH: updates/tools
+      TITLE: Update tool versions
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install: false
+          env: false
+
+      - name: Update Tool Versions
+        run: ./scripts/update_tool_versions.sh
+
+      # GITHUB_TOKEN events trigger no workflows, so CI is dispatched on the branch.
+      - name: Open Pull Request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "Up to date."
+            exit 0
+          fi
+
+          if git fetch --quiet origin "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD; then
+            echo "$BRANCH already has these updates."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit --all --quiet --message "$TITLE"
+          git push --force origin "$BRANCH"
+
+          body="$(printf 'Weekly update from the updates workflow, see [docs/ci-cd.md](%s/%s/blob/main/docs/ci-cd.md#weekly-updates). CI runs by dispatch; for an OpenTofu bump, close and reopen this PR to get a plan.\n\n~~~diff\n%s\n~~~' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$(git diff -U0 HEAD~1 | grep -E '^(\+\+\+ |[-+] *required_version |[-+][a-z]+ [0-9])')")"
+          number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --label tooling --body "$body"
+          fi
+
+          gh workflow run ci.yml --ref "$BRANCH"
