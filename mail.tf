@@ -58,10 +58,6 @@ resource "aws_route53_record" "ses_dkim" {
 resource "aws_s3_bucket" "mail_inbound" {
   bucket = "nerves-mail-inbound"
 
-  tags = {
-    Proof = "TO BE AMENDED"
-  }
-
   lifecycle {
     prevent_destroy = true
   }
