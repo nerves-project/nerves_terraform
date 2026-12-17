@@ -4,7 +4,7 @@
 #
 resource "github_repository" "nerves_terraform" {
   name       = "nerves_terraform"
-  visibility = var.public ? "public" : "private"
+  visibility = "public"
 
   has_issues      = true
   has_projects    = true
@@ -12,7 +12,7 @@ resource "github_repository" "nerves_terraform" {
   has_discussions = false
   is_template     = false
 
-  allow_forking               = var.public
+  allow_forking               = true
   allow_merge_commit          = false
   allow_squash_merge          = true
   allow_rebase_merge          = true
@@ -28,15 +28,12 @@ resource "github_repository" "nerves_terraform" {
 
   archive_on_destroy = true
 
-  dynamic "security_and_analysis" {
-    for_each = var.public ? [1] : []
-    content {
-      secret_scanning {
-        status = "enabled"
-      }
-      secret_scanning_push_protection {
-        status = "enabled"
-      }
+  security_and_analysis {
+    secret_scanning {
+      status = "enabled"
+    }
+    secret_scanning_push_protection {
+      status = "enabled"
     }
   }
 
