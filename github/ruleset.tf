@@ -3,8 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 resource "github_repository_ruleset" "main" {
-  count = var.public ? 1 : 0
-
   name        = "main"
   repository  = github_repository.nerves_terraform.name
   target      = "branch"
