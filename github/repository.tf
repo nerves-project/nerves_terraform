@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 resource "github_repository" "nerves_terraform" {
-  name       = "nerves_terraform"
-  visibility = "public"
+  name         = "nerves_terraform"
+  description  = "Nerves Project’s infrastructure configuration"
+  homepage_url = "https://nerves-project.org"
+  visibility   = "public"
 
   has_issues      = true
   has_projects    = true
