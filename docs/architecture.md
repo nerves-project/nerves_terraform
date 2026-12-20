@@ -32,8 +32,9 @@ flowchart LR
     sesout --> inboxes["Maintainers' inboxes"]
 ```
 
-- **DNS:** Route 53 serves both zones and signs them with DNSSEC, using a KMS key from `bootstrap/ci`. Resolvers validate once the DS record is at Namecheap. See [dns.md](dns.md).
+- **DNS:** Route 53 serves both zones and signs them with DNSSEC, using a KMS key from `bootstrap/ci`. The DS records are published at Namecheap, so resolvers validate both zones. See [dns.md](dns.md).
 - **Mail:** SES receives for nerves-project.org, stores each message for 30 days, and a Lambda forwards it to the aliases in [mail-aliases.tf](../mail-aliases.tf). `ops@` receives AWS alerts. nerv.es has no mail. See [mail.md](mail.md).
+- **Alerts:** CloudWatch alarms email `ops@` through one SNS topic: mail forwarder Lambda errors, SES bounce and complaint rates, and DNSSEC internal failures and KSKs needing action for each zone. See [alerts.tf](../alerts.tf).
 - **Redirects:** nerv.es and www.nerv.es point at a CloudFront distribution whose function answers every request with a 301, from the shortlink map in [nerv-es-redirects.tf](../nerv-es-redirects.tf). See [nerv-es.tf](../nerv-es.tf).
 - **compatibility** and **precompiled** are hosted outside this project. Only their DNS records live here.
 
@@ -58,7 +59,7 @@ flowchart LR
     class admin,boot manual
 ```
 
-No long-lived keys: GitHub Actions assumes the roles through OIDC. The apply only runs a plan that matches the one reviewed on the PR. `bootstrap/` (state bucket, CI roles) and `github/` (repo settings) are applied by an admin, so CI can never widen its own access. See [ci-cd.md](ci-cd.md).
+No long-lived keys: GitHub Actions assumes the roles through OIDC. The apply only runs a plan that matches the one posted on the PR. `bootstrap/` (state bucket, CI roles) and `github/` (repo settings) are applied by an admin, so CI can never widen its own access. See [ci-cd.md](ci-cd.md).
 
 ## Cost
 
@@ -101,4 +102,4 @@ Trade-offs:
 
 - **Cloudflare:** $20/month, mainly for bot protection, and a second provider next to AWS.
 - **ImprovMX:** works, but it is a third-party SaaS outside AWS and OpenTofu.
-- **WAF for compatibility:** its operator sees no issue with the current scraping, so it keeps its plain A record. Revisit only if load or cost becomes real.
+- **WAF for compatibility:** Tom, who runs compatibility, sees no issue with the current scraping, so it keeps its plain A record. Revisit only if load or cost becomes real. Then it is a normal PR with a plan: CloudFront in front of the compatibility origin plus a WAF web ACL. The apply role already has `cloudfront:*` and `wafv2:*`; only the WAF reads for the plan role need an admin apply of `bootstrap/ci` first.

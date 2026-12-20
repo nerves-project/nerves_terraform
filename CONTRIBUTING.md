@@ -49,7 +49,7 @@ Every action is pinned to a full commit SHA with a `# vX.Y.Z` comment; Dependabo
 
 ## Admin-applied modules
 
-`bootstrap/state`, `bootstrap/ci` and `github/` hold CI's own access, so CI never applies them. Open a PR as usual; once it is merged, an admin applies it by hand. A change that starts using a new AWS service, resource type or bucket first adds its reads, and for a new service its writes, in `bootstrap/ci`. See [docs/ci-cd.md](docs/ci-cd.md).
+`bootstrap/state`, `bootstrap/ci` and `github/` hold CI's own access, so CI never applies them. Open a PR as usual. CI posts no plan for them, so run `tofu plan` in the module and paste its output in the PR description or a comment, from `OpenTofu will perform the following actions:` down to the `Plan:` line. Once it is merged, an admin applies it by hand and checks the apply matches that plan. A change that starts using a new AWS service, resource type or bucket first adds its reads, and for a new service its writes, in `bootstrap/ci`. See [docs/ci-cd.md](docs/ci-cd.md).
 
 ## Run it locally
 

@@ -37,7 +37,7 @@ This repo uses GitHub's immutable subject format (`gh api repos/nerves-project/n
 - apply: `repo:nerves-project@1404231/nerves_terraform@<repo_id>:ref:refs/heads/main:job_workflow_ref:nerves-project/nerves_terraform/.github/workflows/tofu.yml@refs/heads/main`
 - plan: the same for `main`, and `...:pull_request:job_workflow_ref:...tofu.yml@refs/pull/*/merge` for PRs (`StringLike`, only the PR number is a wildcard)
 
-A rogue workflow file cannot assume the roles. A writer who edits `tofu.yml` itself still can, in a PR for the plan role or on `main` for the apply role, until branch protection is on.
+A rogue workflow file cannot assume the roles. A writer who edits `tofu.yml` itself still gets the plan role in that PR. The apply role needs the edit merged to `main`, which needs a code owner approval for `.github/` unless a repo admin bypasses it, see [github/](../../github/README.md).
 
 The trust policies accept only these pinned subs, not GitHub's default `...:pull_request` and `...:ref:refs/heads/main`. If the template is ever reset to the default, CI loses both roles until it is restored: re-apply `github/`.
 
