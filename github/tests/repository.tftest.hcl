@@ -4,31 +4,15 @@
 #
 mock_provider "github" {}
 
-# Private until the flip: rulesets and secret scanning are not available on private repos on the org's plan.
-run "private_by_default" {
+run "public" {
   command = plan
 
   assert {
     condition = (
-      github_repository.nerves_terraform.visibility == "private" &&
-      !github_repository.nerves_terraform.allow_forking &&
-      length(github_repository.nerves_terraform.security_and_analysis) == 0 &&
-      length(github_repository_ruleset.main) == 0
+      github_repository.nerves_terraform.visibility == "public" &&
+      github_repository.nerves_terraform.allow_forking
     )
-    error_message = "By default the repo is private, with no forking, secret scanning or ruleset."
-  }
-}
-
-run "public" {
-  command = plan
-
-  variables {
-    public = true
-  }
-
-  assert {
-    condition     = github_repository.nerves_terraform.visibility == "public" && length(github_repository_ruleset.main) == 1
-    error_message = "public = true must make the repo public and add the ruleset."
+    error_message = "The repo must be public and forkable."
   }
 }
 
@@ -123,33 +107,29 @@ run "oidc_subject_template" {
 run "default_branch_ruleset" {
   command = plan
 
-  variables {
-    public = true
-  }
-
   assert {
     condition = (
-      github_repository_ruleset.main[0].enforcement == "active" &&
-      contains(github_repository_ruleset.main[0].conditions[0].ref_name[0].include, "~DEFAULT_BRANCH")
+      github_repository_ruleset.main.enforcement == "active" &&
+      contains(github_repository_ruleset.main.conditions[0].ref_name[0].include, "~DEFAULT_BRANCH")
     )
     error_message = "Ruleset must be active on the default branch."
   }
 
   assert {
     condition = (
-      github_repository_ruleset.main[0].rules[0].deletion &&
-      github_repository_ruleset.main[0].rules[0].non_fast_forward &&
-      github_repository_ruleset.main[0].rules[0].pull_request[0].require_code_owner_review
+      github_repository_ruleset.main.rules[0].deletion &&
+      github_repository_ruleset.main.rules[0].non_fast_forward &&
+      github_repository_ruleset.main.rules[0].pull_request[0].require_code_owner_review
     )
     error_message = "Default branch must block deletion and force-push and require a code owner reviewed PR."
   }
 
   assert {
     condition = (
-      length(github_repository_ruleset.main[0].bypass_actors) == 1 &&
-      github_repository_ruleset.main[0].bypass_actors[0].actor_type == "RepositoryRole" &&
-      github_repository_ruleset.main[0].bypass_actors[0].actor_id == 5 &&
-      github_repository_ruleset.main[0].bypass_actors[0].bypass_mode == "pull_request"
+      length(github_repository_ruleset.main.bypass_actors) == 1 &&
+      github_repository_ruleset.main.bypass_actors[0].actor_type == "RepositoryRole" &&
+      github_repository_ruleset.main.bypass_actors[0].actor_id == 5 &&
+      github_repository_ruleset.main.bypass_actors[0].bypass_mode == "pull_request"
     )
     error_message = "Only repo admins may bypass, and only through a PR."
   }
@@ -157,7 +137,7 @@ run "default_branch_ruleset" {
   assert {
     condition = alltrue([
       for c in ["Format", "Gate", "Node Test", "REUSE Lint", "Security Scan", "Validate (.)", "Validate (bootstrap/ci)", "Validate (bootstrap/state)", "Validate (github)"] :
-      contains(github_repository_ruleset.main[0].rules[0].required_status_checks[0].required_check[*].context, c)
+      contains(github_repository_ruleset.main.rules[0].required_status_checks[0].required_check[*].context, c)
     ])
     error_message = "Gate and every ci check must be required."
   }
@@ -165,10 +145,6 @@ run "default_branch_ruleset" {
 
 run "secret_scanning" {
   command = plan
-
-  variables {
-    public = true
-  }
 
   assert {
     condition = (
@@ -187,10 +163,6 @@ run "secret_scanning" {
 run "workflow_permissions" {
   command = plan
 
-  variables {
-    public = true
-  }
-
   assert {
     condition = (
       github_workflow_repository_permissions.nerves_terraform.repository == "nerves_terraform" &&
@@ -201,7 +173,7 @@ run "workflow_permissions" {
 
   assert {
     condition = (
-      github_repository_ruleset.main[0].rules[0].pull_request[0].required_approving_review_count == 0 ||
+      github_repository_ruleset.main.rules[0].pull_request[0].required_approving_review_count == 0 ||
       !github_workflow_repository_permissions.nerves_terraform.can_approve_pull_request_reviews
     )
     error_message = "Ruleset requires approvals, so Actions must not approve PRs: set can_approve_pull_request_reviews = false."
