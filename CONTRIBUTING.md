@@ -55,7 +55,7 @@ Every action is pinned to a full commit SHA with a `# vX.Y.Z` comment; Dependabo
 
 You need a user in the account's IAM Identity Center. An admin adds it under Users, then assigns it to the account under AWS accounts with the `ReadOnlyAccess` permission set, or `Admin` for those who apply `bootstrap/`.
 
-Tools are pinned in `.tool-versions`: run `mise install`, or with asdf `asdf plugin add opentofu && asdf plugin add awscli && asdf plugin add tflint && asdf plugin add nodejs && asdf plugin add trivy && asdf install`. The account values (portal URL, account ID, region) are in [scripts/nerves_aws_env.sh](scripts/nerves_aws_env.sh); they are not secrets.
+Tools are pinned in `.tool-versions`: run `mise install`, or with asdf `asdf plugin add opentofu && asdf plugin add awscli && asdf plugin add tflint && asdf plugin add nodejs && asdf plugin add erlang && asdf plugin add elixir && asdf plugin add trivy && asdf install`. Erlang and Elixir are only needed for the [smoke tests](docs/ci-cd.md#smoke-tests). The account values (portal URL, account ID, region) are in [scripts/nerves_aws_env.sh](scripts/nerves_aws_env.sh); they are not secrets.
 
 ```sh
 source scripts/nerves_aws_env.sh   # mise does this on cd
