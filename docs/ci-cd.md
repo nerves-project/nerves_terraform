@@ -19,7 +19,7 @@ How OpenTofu runs from GitHub Actions in this repo.
 
 `tofu.yml` runs on every PR and every push to `main`. Its `Changes` job uses `dorny/paths-filter` with the one list of root module inputs: `Plan` runs on a PR, and `Apply` on a push, only when one of them changed. The `Gate` job uses `re-actors/alls-green` and always runs last on PRs: it fails if `Changes` or `Plan` failed or was cancelled, and passes if each succeeded or `Plan` was skipped. So a failed plan blocks the merge, and a docs-only PR passes with `Plan` skipped.
 
-Require `Gate` on `main`, plus the `ci.yml` checks, which run on every PR: `Format`, `Validate (.)`, `Validate (bootstrap/state)`, `Validate (bootstrap/ci)`, `Validate (github)`, `Node Test`, `REUSE Lint` and `Security Scan`. Those stay in `ci.yml` because they need no credentials, and the CI roles trust only `tofu.yml`.
+The `main` ruleset in [github/](../github/README.md) requires `Gate` plus the `ci.yml` checks, which run on every PR. Those stay in `ci.yml` because they need no credentials, and the CI roles trust only `tofu.yml`.
 
 ## Tool versions
 
@@ -60,8 +60,8 @@ A PR that starts using a new AWS service, resource type or bucket first adds its
 
 ## Accepted risk
 
-- Every merge to `main` applies, and this free private repo has no branch protection or deployment approvals, so any writer can merge without review.
-- Mitigations: the apply role trusts only `main`, the apply runs only a plan that matches the reviewed PR plan, and `prevent_destroy` guards critical resources against a destroy by refactor (use `moved` blocks).
+- Every merge to `main` applies. The `main` ruleset in [github/](../github/README.md) requires a PR and green checks, but a code owner approval only for `.github/`, `bootstrap/` and `github/`. So a root config change applies on merge with no human approval, and repo admins can bypass review in a PR.
+- Mitigations: the apply role trusts only `main`, the apply runs only a plan that matches the one posted on the PR, and `prevent_destroy` guards critical resources against a destroy by refactor (use `moved` blocks).
 - Console changes to managed resources are reverted by the next apply.
 
 ## Drift check
