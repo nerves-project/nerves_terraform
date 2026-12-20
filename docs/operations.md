@@ -47,7 +47,7 @@ Never disable signing or delete the key while a DS record is published: the doma
 
 ## Costs
 
-The account costs about $3 a month beyond dl and whenwhere, see [architecture.md](architecture.md#cost). The `nerves-monthly` budget in [bootstrap/ci](../bootstrap/ci/README.md#cost-budget) emails `ops@nerves-project.org` when actual or forecast spend passes 4 USD. To see the current month:
+The whole account costs about $5 a month, see [architecture.md](architecture.md#cost). The `nerves-monthly` budget in [bootstrap/ci](../bootstrap/ci/README.md#cost-budget) emails `ops@nerves-project.org` when actual or forecast spend passes 10 USD. To see the current month:
 
 ```sh
 aws ce get-cost-and-usage --time-period Start=$(date +%Y-%m-01),End=$(date +%F) \

@@ -62,17 +62,18 @@ No long-lived keys: GitHub Actions assumes the roles through OIDC. The apply onl
 
 ## Cost
 
-Monthly USD, as of 2026-11, for DNS and mail. dl and whenwhere cost what they did before. A 4 USD monthly budget in `bootstrap/ci` emails `ops@` when actual or forecast spend passes it.
+Whole account in USD, as of 2026-12, from Cost Explorer. December 1-19 was 3.27 and AWS forecasts about 4.63 for the month; November was 1.28 (S3 1.20, tax 0.08). A 10 USD monthly budget in `bootstrap/ci` emails `ops@` when actual or forecast spend passes it.
 
-| Item | Monthly | Pricing |
+| Service | Dec 1-19 | Pricing |
 |---|---|---|
-| Route 53, 2 zones + queries | about $1-2 | [Route 53](https://aws.amazon.com/route53/pricing/) |
-| SES receiving and sending, about 500 mails x 3.5 recipients | under $0.50, estimate | [SES](https://aws.amazon.com/ses/pricing/) |
-| Lambda forwarder | $0, free tier | |
-| S3 mail bucket, 30-day expiry | pennies | |
-| CloudFront Function redirects | about $0 | [CloudFront](https://aws.amazon.com/cloudfront/pricing/) |
-| DNSSEC KMS key | $1 | [KMS](https://aws.amazon.com/kms/pricing/) |
-| **Total** | **about $3** | |
+| Route 53, zones + queries | 1.59 | [Route 53](https://aws.amazon.com/route53/pricing/) |
+| S3, includes the mail bucket | 0.87 | |
+| KMS, DNSSEC key | 0.59 | [KMS](https://aws.amazon.com/kms/pricing/) |
+| SES receiving and sending | 0.01 | [SES](https://aws.amazon.com/ses/pricing/) |
+| Cost Explorer API | 0.04 | |
+| Tax | 0.16 | |
+| Lambda forwarder, CloudFront Function redirects | 0, free tier | [CloudFront](https://aws.amazon.com/cloudfront/pricing/) |
+| **Total** | **3.27** | |
 
 Alternatives considered:
 

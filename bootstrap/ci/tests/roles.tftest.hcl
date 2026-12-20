@@ -389,7 +389,7 @@ run "cost_budget" {
     condition = (
       aws_budgets_budget.monthly.budget_type == "COST" &&
       aws_budgets_budget.monthly.time_unit == "MONTHLY" &&
-      tonumber(aws_budgets_budget.monthly.limit_amount) == 4 &&
+      tonumber(aws_budgets_budget.monthly.limit_amount) == 10 &&
       aws_budgets_budget.monthly.limit_unit == "USD" &&
       toset([for n in aws_budgets_budget.monthly.notification : n.notification_type]) == toset(["ACTUAL", "FORECASTED"]) &&
       alltrue([
@@ -398,7 +398,7 @@ run "cost_budget" {
         toset(n.subscriber_email_addresses) == toset(["ops@nerves-project.org"])
       ])
     )
-    error_message = "Budget must be 4 USD monthly, alerting ops@ on actual and forecasted spend over 100%."
+    error_message = "Budget must be 10 USD monthly, alerting ops@ on actual and forecasted spend over 100%."
   }
 }
 

@@ -16,7 +16,7 @@ It also holds the KMS key (`alias/nerves-dnssec`, ECC_NIST_P256) behind the Rout
 
 ## Cost budget
 
-`nerves-monthly` is a 4 USD monthly cost budget for the whole account. It emails `ops@nerves-project.org` when actual or forecasted spend passes 100%. It lives here so CI cannot change its own cost alarm. The first two budgets per account are free.
+`nerves-monthly` is a 10 USD monthly cost budget for the whole account, about twice the usual spend: quiet in a normal month, loud on a SES flood or CloudFront spike. It emails `ops@nerves-project.org` when actual or forecasted spend passes 100%. It lives here so CI cannot change its own cost alarm. The first two budgets per account are free.
 
 ## Why a separate module, applied by hand
 

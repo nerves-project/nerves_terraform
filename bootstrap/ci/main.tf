@@ -484,7 +484,7 @@ resource "aws_kms_alias" "dnssec" {
 resource "aws_budgets_budget" "monthly" {
   name         = "nerves-monthly"
   budget_type  = "COST"
-  limit_amount = "4"
+  limit_amount = "10"
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
