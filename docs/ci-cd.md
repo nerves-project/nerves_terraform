@@ -46,7 +46,7 @@ Dependabot also bumps the OpenTofu providers weekly on Mondays in `.`, `bootstra
 AWS through GitHub OIDC, no stored keys. Two roles, defined in [bootstrap/ci](../bootstrap/ci/README.md):
 
 - `nerves-terraform-plan`: trusted for PRs and `main`. Scoped reads of the resources the main config manages (no S3 object reads, so no stored mail), plus state read and lock.
-- `nerves-terraform-apply`: trusted for `main` only. Full S3, CloudFront, ACM, Route 53, SES, Lambda and WAF, DNSSEC signing with the DNSSEC KMS key, with explicit denies on IAM (except passing the mail forwarder role to Lambda) and identity, the state bucket's config and history, the admin-applied state keys, and deleting dl objects.
+- `nerves-terraform-apply`: trusted for `main` only. Full S3, CloudFront, ACM, Route 53, SES, Lambda and WAF, DNSSEC signing with the DNSSEC KMS key, with explicit denies on IAM (except passing the Lambda roles to Lambda) and identity, the state bucket's config and history, the admin-applied state keys, and deleting dl objects.
 
 Both trust only OIDC tokens from jobs in `tofu.yml`, via the subject template in `github/`. See [OIDC subject format](../bootstrap/ci/README.md#oidc-subject-format).
 
