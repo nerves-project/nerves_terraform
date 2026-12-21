@@ -2,8 +2,8 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 #
-opentofu 1.13.11
-awscli 2.43.7
+opentofu 1.13.12
+awscli 2.44.5
 tflint 0.66.0
 nodejs 24.24.0
 erlang 29.2
