@@ -11,6 +11,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    groups:
+      actions:
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: opentofu
     directories:
