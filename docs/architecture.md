@@ -35,6 +35,7 @@ flowchart LR
 - **DNS:** Route 53 serves both zones and signs them with DNSSEC, using a KMS key from `bootstrap/ci`. The DS records are published at Namecheap, so resolvers validate both zones. See [dns.md](dns.md).
 - **Mail:** SES receives for nerves-project.org, stores each message for 30 days, and a Lambda forwards it to the aliases in [mail-aliases.tf](../mail-aliases.tf). `ops@` receives AWS alerts. nerv.es has no mail. See [mail.md](mail.md).
 - **Alerts:** CloudWatch alarms email `ops@` through one SNS topic: mail forwarder Lambda errors, SES bounce and complaint rates, and DNSSEC internal failures and KSKs needing action for each zone. See [alerts.tf](../alerts.tf).
+- **dl:** CloudFront serves the `dl.nerves-project.org` bucket in us-east-2. Versioning is on: an overwritten or deleted file can be restored for 30 days, see [operations.md](operations.md#restore-a-file-on-dl).
 - **Redirects:** nerv.es and www.nerv.es point at a CloudFront distribution whose function answers every request with a 301, from the shortlink map in [nerv-es-redirects.tf](../nerv-es-redirects.tf). See [nerv-es.tf](../nerv-es.tf).
 - **compatibility** and **precompiled** are hosted outside this project. Only their DNS records live here.
 

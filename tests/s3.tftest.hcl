@@ -57,3 +57,20 @@ run "s3" {
     error_message = "Every bucket must block all public access. CloudFront reads dl through its OAC and writes logs through a canonical-user ACL grant, neither of which is public."
   }
 }
+
+run "dl_versioning" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_bucket_versioning.dl.versioning_configuration[0].status == "Enabled"
+    error_message = "dl must keep versioning on, so overwrites and deletes can be undone."
+  }
+
+  assert {
+    condition = anytrue([
+      for r in aws_s3_bucket_lifecycle_configuration.dl.rule :
+      r.status == "Enabled" && length(r.noncurrent_version_expiration) > 0 && r.noncurrent_version_expiration[0].noncurrent_days >= 7
+    ])
+    error_message = "dl must expire noncurrent versions, and keep them at least 7 days so mistakes can be undone."
+  }
+}

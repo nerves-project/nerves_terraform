@@ -21,6 +21,29 @@ aws logs tail /aws/lambda/nerves-mail-forwarder --since 1h
 
 The log shows each recipient the forwarder sent to, or the error.
 
+## Restore a file on dl
+
+The dl bucket is versioned: an overwrite keeps the old version and a delete only adds a delete marker. Old versions are kept for 30 days. Restoring needs an `Admin` login. List the versions of a file:
+
+```sh
+aws s3api list-object-versions --region us-east-2 --bucket dl.nerves-project.org --prefix <path>
+```
+
+To undo a delete, remove the delete marker:
+
+```sh
+aws s3api delete-object --region us-east-2 --bucket dl.nerves-project.org --key <path> --version-id <marker-version-id>
+```
+
+To undo an overwrite, copy the old version back on top:
+
+```sh
+aws s3api copy-object --region us-east-2 --bucket dl.nerves-project.org --key <path> \
+  --copy-source "dl.nerves-project.org/<path>?versionId=<old-version-id>"
+```
+
+CloudFront may serve its cached copy until it expires; invalidate the path to see the fix at once. Versioning can be suspended but never turned off.
+
 ## SES paused or suspended
 
 ```sh
