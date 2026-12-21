@@ -35,7 +35,7 @@ flowchart LR
 - **DNS:** Route 53 serves both zones and signs them with DNSSEC, using a KMS key from `bootstrap/ci`. The DS records are published at Namecheap, so resolvers validate both zones. See [dns.md](dns.md).
 - **Mail:** SES receives for nerves-project.org, stores each message for 30 days, and a Lambda forwards it to the aliases in [mail-aliases.tf](../mail-aliases.tf). `ops@` receives AWS alerts. nerv.es has no mail. See [mail.md](mail.md).
 - **Alerts:** CloudWatch alarms email `ops@` through one SNS topic: mail forwarder Lambda errors, SES bounce and complaint rates, and DNSSEC internal failures and KSKs needing action for each zone. See [alerts.tf](../alerts.tf).
-- **dl:** CloudFront serves the `dl.nerves-project.org` bucket in us-east-2. Versioning is on: an overwritten or deleted file can be restored for 30 days, see [operations.md](operations.md#restore-a-file-on-dl).
+- **dl:** CloudFront serves the `dl.nerves-project.org` bucket in us-east-2. Versioning is on: an overwritten or deleted file can be restored for 30 days, see [operations.md](operations.md#restore-a-file-on-dl). Every upload or delete by anyone but CI emails `ops@` through the alerts topic: who, the file, its size and the source IP. An S3 event invokes a small Lambda in us-east-2 that skips the `GHA` role, which uploads the `nerves_system_*` release artifacts. See [dl-alerts.tf](../dl-alerts.tf).
 - **Redirects:** nerv.es and www.nerv.es point at a CloudFront distribution whose function answers every request with a 301, from the shortlink map in [nerv-es-redirects.tf](../nerv-es-redirects.tf). See [nerv-es.tf](../nerv-es.tf).
 - **compatibility** and **precompiled** are hosted outside this project. Only their DNS records live here.
 
@@ -70,7 +70,7 @@ Monthly USD, as of 2026-11, for DNS and mail. dl and whenwhere cost what they di
 |---|---|---|
 | Route 53, 2 zones + queries | about $1-2 | [Route 53](https://aws.amazon.com/route53/pricing/) |
 | SES receiving and sending, about 500 mails x 3.5 recipients | under $0.50, estimate | [SES](https://aws.amazon.com/ses/pricing/) |
-| Lambda forwarder | $0, free tier | |
+| Lambda forwarder and dl alerts | $0, free tier | |
 | S3 mail bucket, 30-day expiry | pennies | |
 | CloudFront Function redirects | about $0 | [CloudFront](https://aws.amazon.com/cloudfront/pricing/) |
 | DNSSEC KMS key | $1 | [KMS](https://aws.amazon.com/kms/pricing/) |

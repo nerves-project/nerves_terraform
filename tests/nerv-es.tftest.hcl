@@ -31,6 +31,10 @@ mock_provider "aws" {
   mock_data "aws_kms_alias" {
     defaults = { target_key_arn = "arn:aws:kms:us-east-1:123456789012:key/mock" }
   }
+
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
 }
 
 override_resource {
@@ -40,6 +44,21 @@ override_resource {
 
 mock_provider "aws" {
   alias = "us_east_2"
+
+  mock_resource "aws_s3_bucket" {
+    defaults = { arn = "arn:aws:s3:::dl.nerves-project.org" }
+  }
+}
+
+# bootstrap/ci's outputs, read from its state.
+override_data {
+  target = data.terraform_remote_state.ci
+  values = {
+    outputs = {
+      dl_alerts_role_arn = "arn:aws:iam::123456789012:role/nerves-dl-alerts"
+      gha_role_id        = "AROAGHAMOCK"
+    }
+  }
 }
 
 override_resource {
