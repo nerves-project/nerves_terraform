@@ -117,3 +117,39 @@ resource "aws_cloudfront_distribution" "dl" {
     prevent_destroy = true
   }
 }
+
+# Undo for overwrites and deletes. Once enabled it can only be suspended, never turned off.
+resource "aws_s3_bucket_versioning" "dl" {
+  provider = aws.us_east_2
+  bucket   = aws_s3_bucket.dl.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "dl" {
+  provider = aws.us_east_2
+  bucket   = aws_s3_bucket.dl.id
+
+  rule {
+    id     = "old-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.dl]
+}
