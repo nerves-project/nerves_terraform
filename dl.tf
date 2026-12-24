@@ -153,3 +153,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "dl" {
 
   depends_on = [aws_s3_bucket_versioning.dl]
 }
+
+output "dl_bucket_arn" {
+  description = "Read by bootstrap/identity for the dl maintainer policy."
+  value       = aws_s3_bucket.dl.arn
+}
