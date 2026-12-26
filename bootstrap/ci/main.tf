@@ -17,6 +17,8 @@ locals {
 
   state_bucket = "arn:aws:s3:::nerves-tofu-state"
   state_key    = "${local.state_bucket}/nerves/terraform.tfstate"
+  # This module's own state: the main config reads its outputs, never writes it.
+  ci_state_key = "${local.state_bucket}/bootstrap/ci.tfstate"
 
   # Buckets the main config manages.
   buckets = [
@@ -26,8 +28,12 @@ locals {
   ]
 
   mail_forwarder = "nerves-mail-forwarder"
+  dl_alerts      = "nerves-dl-alerts"
   dnssec_alias   = "alias/nerves-dnssec"
   ops_email      = "ops@nerves-project.org"
+
+  # Lambdas run in us-east-1, except dl's alerts: S3 invokes only same-region functions.
+  lambda_regions = ["us-east-1", "us-east-2"]
 }
 
 # The repo ID comes from github/, which creates the repo.
@@ -102,6 +108,11 @@ data "aws_iam_policy_document" "plan" {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["${local.state_key}.tflock"]
   }
+  statement {
+    sid       = "CiStateRead"
+    actions   = ["s3:GetObject"]
+    resources = [local.ci_state_key]
+  }
 }
 
 # Add a service here before the main config uses it.
@@ -140,9 +151,14 @@ data "aws_iam_policy_document" "apply" {
     resources = ["${local.state_key}.tflock"]
   }
   statement {
+    sid       = "CiStateRead"
+    actions   = ["s3:GetObject"]
+    resources = [local.ci_state_key]
+  }
+  statement {
     sid       = "ManagedLogs"
     actions   = ["logs:*"]
-    resources = ["arn:aws:logs:us-east-1:${local.account_id}:log-group:/aws/lambda/nerves-*"]
+    resources = [for r in local.lambda_regions : "arn:aws:logs:${r}:${local.account_id}:log-group:/aws/lambda/nerves-*"]
   }
   statement {
     sid = "Alarms"
@@ -173,11 +189,11 @@ data "aws_iam_policy_document" "apply" {
     ]
     resources = ["arn:aws:sns:*:${local.account_id}:nerves-*"]
   }
-  # The only IAM action CI may take: handing the forwarder role to Lambda.
+  # The only IAM action CI may take: handing the Lambda roles to Lambda.
   statement {
-    sid       = "PassForwarderRole"
+    sid       = "PassLambdaRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.mail_forwarder.arn]
+    resources = [aws_iam_role.mail_forwarder.arn, aws_iam_role.dl_alerts.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
@@ -204,13 +220,13 @@ data "aws_iam_policy_document" "apply" {
     sid           = "DenyIam"
     effect        = "Deny"
     actions       = ["iam:*"]
-    not_resources = [aws_iam_role.mail_forwarder.arn]
+    not_resources = [aws_iam_role.mail_forwarder.arn, aws_iam_role.dl_alerts.arn]
   }
   statement {
-    sid         = "DenyForwarderRoleChanges"
+    sid         = "DenyLambdaRoleChanges"
     effect      = "Deny"
     not_actions = ["iam:PassRole"]
-    resources   = [aws_iam_role.mail_forwarder.arn]
+    resources   = [aws_iam_role.mail_forwarder.arn, aws_iam_role.dl_alerts.arn]
   }
   statement {
     sid    = "DenyIdentity"
@@ -303,12 +319,12 @@ data "aws_iam_policy_document" "read" {
       "lambda:ListTags",
       "lambda:ListVersionsByFunction",
     ]
-    resources = ["arn:aws:lambda:us-east-1:${local.account_id}:function:nerves-*"]
+    resources = [for r in local.lambda_regions : "arn:aws:lambda:${r}:${local.account_id}:function:nerves-*"]
   }
   statement {
     sid       = "LogTags"
     actions   = ["logs:ListTagsForResource"]
-    resources = ["arn:aws:logs:us-east-1:${local.account_id}:log-group:/aws/lambda/nerves-*"]
+    resources = [for r in local.lambda_regions : "arn:aws:logs:${r}:${local.account_id}:log-group:/aws/lambda/nerves-*"]
   }
   statement {
     sid = "Topics"
@@ -368,7 +384,7 @@ resource "aws_iam_role_policy" "apply" {
   policy = data.aws_iam_policy_document.apply.json
 }
 
-data "aws_iam_policy_document" "mail_forwarder_trust" {
+data "aws_iam_policy_document" "lambda_trust" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
@@ -399,13 +415,43 @@ data "aws_iam_policy_document" "mail_forwarder" {
 resource "aws_iam_role" "mail_forwarder" {
   name               = local.mail_forwarder
   description        = "Lambda execution role for the SES mail forwarder"
-  assume_role_policy = data.aws_iam_policy_document.mail_forwarder_trust.json
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
 }
 
 resource "aws_iam_role_policy" "mail_forwarder" {
   name   = local.mail_forwarder
   role   = aws_iam_role.mail_forwarder.id
   policy = data.aws_iam_policy_document.mail_forwarder.json
+}
+
+data "aws_iam_policy_document" "dl_alerts" {
+  statement {
+    sid       = "Publish"
+    actions   = ["sns:Publish"]
+    resources = ["arn:aws:sns:us-east-1:${local.account_id}:nerves-alerts"]
+  }
+  statement {
+    sid       = "Logs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["arn:aws:logs:us-east-2:${local.account_id}:log-group:/aws/lambda/${local.dl_alerts}:*"]
+  }
+}
+
+resource "aws_iam_role" "dl_alerts" {
+  name               = local.dl_alerts
+  description        = "Lambda execution role for the dl change alerts"
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
+}
+
+resource "aws_iam_role_policy" "dl_alerts" {
+  name   = local.dl_alerts
+  role   = aws_iam_role.dl_alerts.id
+  policy = data.aws_iam_policy_document.dl_alerts.json
+}
+
+# Release uploads to dl use it. Read only, so dl alerts can skip them.
+data "aws_iam_role" "gha" {
+  name = "GHA"
 }
 
 # Route 53 DNSSEC key-signing keys for the main config's zones.

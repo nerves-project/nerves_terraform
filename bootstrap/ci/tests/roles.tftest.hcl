@@ -56,6 +56,11 @@ override_resource {
   values = { arn = "arn:aws:iam::415856811352:role/nerves-mail-forwarder" }
 }
 
+override_resource {
+  target = aws_iam_role.dl_alerts
+  values = { arn = "arn:aws:iam::415856811352:role/nerves-dl-alerts" }
+}
+
 run "plan_role_is_read_only" {
   command = plan
 
@@ -112,7 +117,7 @@ run "reads_are_scoped" {
       for s in concat(data.aws_iam_policy_document.read.statement, data.aws_iam_policy_document.plan.statement) : [
         for r in coalesce(s.resources, ["unscoped"]) :
         can(regex("^arn:aws:s3:::[^/*]+$", r)) ||
-        contains(["arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate", "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate.tflock"], r)
+        contains(["arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate", "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate.tflock", "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate"], r)
       ]
       if anytrue([for a in s.actions : startswith(lower(a), "s3:")])
     ]))
@@ -150,30 +155,51 @@ run "apply_role_iam_is_pass_role_only" {
   }
 
   assert {
-    condition     = aws_iam_role.mail_forwarder.name == "nerves-mail-forwarder"
-    error_message = "Forwarder role must be nerves-mail-forwarder."
+    condition     = aws_iam_role.mail_forwarder.name == "nerves-mail-forwarder" && aws_iam_role.dl_alerts.name == "nerves-dl-alerts"
+    error_message = "Lambda roles must be nerves-mail-forwarder and nerves-dl-alerts."
   }
 
   assert {
     condition = alltrue([
       for s in data.aws_iam_policy_document.apply.statement :
-      toset(s.resources) == toset([aws_iam_role.mail_forwarder.arn]) &&
+      toset(s.resources) == toset([aws_iam_role.mail_forwarder.arn, aws_iam_role.dl_alerts.arn]) &&
       anytrue([
         for c in s.condition :
         c.test == "StringEquals" && c.variable == "iam:PassedToService" && toset(c.values) == toset(["lambda.amazonaws.com"])
       ])
       if coalesce(s.effect, "Allow") == "Allow" && contains(s.actions, "iam:PassRole")
     ])
-    error_message = "iam:PassRole must be scoped to the forwarder role and passed to Lambda only."
+    error_message = "iam:PassRole must be scoped to the Lambda roles and passed to Lambda only."
   }
 
   assert {
     condition = anytrue([
       for s in data.aws_iam_policy_document.apply.statement :
       s.effect == "Deny" && try(contains(s.actions, "iam:*"), false) &&
-      try(toset(s.not_resources) == toset([aws_iam_role.mail_forwarder.arn]), false)
+      try(toset(s.not_resources) == toset([aws_iam_role.mail_forwarder.arn, aws_iam_role.dl_alerts.arn]), false)
     ])
-    error_message = "Apply policy must Deny iam:* outside the forwarder role."
+    error_message = "Apply policy must Deny iam:* outside the Lambda roles."
+  }
+}
+
+run "dl_alerts_role" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_iam_role_policy.dl_alerts.role == aws_iam_role.dl_alerts.id &&
+      toset(flatten([for s in data.aws_iam_policy_document.dl_alerts.statement : s.actions])) ==
+      toset(["sns:Publish", "logs:CreateLogStream", "logs:PutLogEvents"])
+    )
+    error_message = "The dl alerts role may only publish to SNS and write its logs."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.dl_alerts.statement :
+      toset(s.resources) == toset(["arn:aws:sns:us-east-1:415856811352:nerves-alerts"]) if contains(s.actions, "sns:Publish")
+    ])
+    error_message = "The dl alerts role may publish only to nerves-alerts."
   }
 }
 
@@ -213,7 +239,7 @@ run "apply_role_logs_are_scoped" {
     condition = alltrue(flatten([
       for s in data.aws_iam_policy_document.apply.statement : [
         for r in coalesce(s.resources, ["unscoped"]) :
-        startswith(r, "arn:aws:logs:us-east-1:415856811352:log-group:/aws/lambda/nerves-")
+        can(regex("^arn:aws:logs:us-east-[12]:415856811352:log-group:/aws/lambda/nerves-", r))
       ]
       if coalesce(s.effect, "Allow") == "Allow" && anytrue([for a in s.actions : startswith(a, "logs:")])
     ]))
@@ -402,6 +428,30 @@ run "cost_budget" {
   }
 }
 
+# The main config reads this module's outputs. CI must never write them.
+run "ci_state_is_read_only" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for s in concat(data.aws_iam_policy_document.plan.statement, data.aws_iam_policy_document.apply.statement) : [
+        toset(s.actions) == toset(["s3:GetObject"])
+      ]
+      if coalesce(s.effect, "Allow") == "Allow" && contains(coalesce(s.resources, []), "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate")
+    ]))
+    error_message = "CI may only read the bootstrap/ci state."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.apply.statement :
+      s.effect == "Deny" && try(contains(s.resources, "arn:aws:s3:::nerves-tofu-state/bootstrap/*"), false) &&
+      try(contains(s.actions, "s3:PutObject*") && contains(s.actions, "s3:DeleteObject*"), false)
+    ])
+    error_message = "Apply policy must Deny writes to the bootstrap/ state keys."
+  }
+}
+
 run "apply_role_s3_is_scoped" {
   command = plan
 
@@ -426,6 +476,7 @@ run "apply_role_s3_is_scoped" {
           "arn:aws:s3:::nerves-tofu-state",
           "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate",
           "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate.tflock",
+          "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate",
         ], r)
       ]
       if coalesce(s.effect, "Allow") == "Allow" && anytrue([for a in s.actions : startswith(lower(a), "s3:")])
