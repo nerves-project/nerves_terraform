@@ -5,5 +5,5 @@
 variable "aws_profile" {
   type        = string
   default     = "nerves"
-  description = "AWS profile for an admin session. This module is applied by hand, never by CI."
+  description = "AWS profile for an admin session. This module is applied by hand."
 }

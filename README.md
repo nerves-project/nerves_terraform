@@ -31,7 +31,7 @@ Details: [docs/ci-cd.md](docs/ci-cd.md).
 
 ## Admin-only
 
-These modules hold CI's own access or people's access, so an admin applies them by hand, never CI:
+An admin applies these modules by hand:
 
 - [bootstrap/state](bootstrap/state/README.md): the S3 state bucket.
 - [bootstrap/ci](bootstrap/ci/README.md): the IAM roles CI assumes, the DNSSEC KMS key and the monthly cost budget.
