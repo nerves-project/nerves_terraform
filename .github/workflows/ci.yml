@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [".", bootstrap/state, bootstrap/ci, github]
+        dir: [".", bootstrap/state, bootstrap/ci, bootstrap/identity, github]
 
     defaults:
       run:
