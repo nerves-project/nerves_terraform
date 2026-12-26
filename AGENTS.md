@@ -15,7 +15,7 @@ OpenTofu (`tofu`) config for the Nerves project's AWS infrastructure. Namecheap 
 - **Import-first.** Bring existing cloud resources under management with `import` blocks. Iterate until `tofu plan` shows zero diff, then remove the `import` block. The resource stays; the block is scaffolding.
 - **Never apply from a read-only session.** `tofu plan` is fine. `tofu apply` is a deliberate, separate step, never a side effect of inspection.
 - **Never destroy by refactor.** Renames and refactors use `moved` blocks. `prevent_destroy` stays on critical resources (buckets, distributions, certificates, functions).
-- **Do not Terraform the SSO bootstrap.** It secures the state backend, so it stays click-ops. Managing it in Terraform would create a circular trust problem.
+- **Do not Terraform the SSO bootstrap.** The Identity Center setup and admin access secure the state backend, so they stay click-ops. Managing them in Terraform would create a circular trust problem. Core-team users, groups and limited permission sets live in `bootstrap/identity`, applied by hand.
 - **CI IAM lives in `bootstrap/`, applied by hand.** The roles CI assumes are code in `bootstrap/ci`, applied by an admin, never by CI. CI must not be able to change its own access.
 
 ## Pull requests

@@ -27,7 +27,7 @@ Run these before pushing. CI runs the same ones, except actionlint.
 tofu fmt -check -recursive
 ```
 
-In each module you touch (`.`, `bootstrap/state`, `bootstrap/ci`, `github`):
+In each module you touch (`.`, `bootstrap/state`, `bootstrap/ci`, `bootstrap/identity`, `github`):
 
 ```sh
 export TFLINT_CONFIG_FILE="$(git rev-parse --show-toplevel)/.tflint.hcl"
