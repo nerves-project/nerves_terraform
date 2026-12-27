@@ -47,7 +47,7 @@ Dependabot also bumps the OpenTofu providers weekly on Mondays in `.`, `bootstra
 
 AWS through GitHub OIDC, no stored keys. Two roles, defined in [bootstrap/ci](../bootstrap/ci/README.md):
 
-- `nerves-terraform-plan`: trusted for PRs and `main`. Scoped reads of the resources the main config manages (no S3 object reads, so no stored mail), plus state read and lock.
+- `nerves-terraform-plan`: trusted for PRs and `main`. Scoped reads of the resources the main config manages (no S3 object reads, so no stored mail), plus state read and lock, and read-only refreshes of `bootstrap/ci` and `bootstrap/identity` for the [drift check](#drift-check).
 - `nerves-terraform-apply`: trusted for `main` only. Full S3, CloudFront, ACM, Route 53, SES, Lambda and WAF, DNSSEC signing with the DNSSEC KMS key, with explicit denies on IAM (except passing the Lambda roles to Lambda) and identity, the state bucket's config and history, the admin-applied state keys, and deleting dl objects.
 
 Both trust only OIDC tokens from jobs in `tofu.yml`, via the subject template in `github/`. See [OIDC subject format](../bootstrap/ci/README.md#oidc-subject-format).
@@ -69,6 +69,10 @@ A PR that starts using a new AWS service, resource type or bucket first adds its
 ## Drift check
 
 Weekly on Mondays, and on demand from the Actions tab, the `drift` job in `tofu.yml` runs `dflook/tofu-check` on `main` with the plan role. If the plan shows changes, it opens a `Drift detected` issue (label `drift`) with the run link, or comments on the open one. A clean run closes it. Fix it with a PR: its plan either adopts the change into the config or reverts it on apply.
+
+The `drift-admin` job does the same for `bootstrap/ci` and `bootstrap/identity`, one `Drift detected: <module>` issue each. Here drift is usually a merged change an admin has not applied yet: the fix is the admin apply, or a PR if someone changed AWS by hand. The plan role only reads these modules, see [bootstrap/ci](../bootstrap/ci/README.md#read-scope). `github/` is not checked, it needs a GitHub admin token, and neither is `bootstrap/state`, whose state is local.
+
+The check's plan is printed in the public Actions log. For these modules that is IAM, KMS key and budget config and Identity Center names, IDs and emails, mostly already in the repo; a value changed by hand, such as a phone number added to a user, would show there too.
 
 ## Smoke tests
 
