@@ -76,8 +76,10 @@ jobs:
           jq -r '.diagnostics[] | "\(.severity): \(.summary)\n  \(.range.filename // "-"):\(.range.start.line // "-")\n  \(.detail // "")"' "$RUNNER_TEMP/validate.json"
           jq -e '.valid and .warning_count == 0' "$RUNNER_TEMP/validate.json" > /dev/null
 
+      # pipefail: without it the tee hides a failed test.
       - name: OpenTofu Test
         run: |
+          set -o pipefail
           tofu test -no-color 2>&1 | tee "$RUNNER_TEMP/test.log"
           ! grep -q 'Warning:' "$RUNNER_TEMP/test.log"
 
