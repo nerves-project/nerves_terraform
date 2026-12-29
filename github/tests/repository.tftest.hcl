@@ -136,10 +136,15 @@ run "default_branch_ruleset" {
 
   assert {
     condition = alltrue([
-      for c in ["Format", "Gate", "Node Test", "REUSE Lint", "Security Scan", "Validate (.)", "Validate (bootstrap/ci)", "Validate (bootstrap/state)", "Validate (github)"] :
+      for c in ["Format", "Gate", "Node Test", "REUSE Lint", "Security Scan", "Validate (.)", "Validate (bootstrap/ci)", "Validate (bootstrap/identity)", "Validate (bootstrap/state)", "Validate (github)"] :
       contains(github_repository_ruleset.main.rules[0].required_status_checks[0].required_check[*].context, c)
     ])
     error_message = "Gate and every ci check must be required."
+  }
+
+  assert {
+    condition     = github_repository_ruleset.main.rules[0].required_status_checks[0].strict_required_status_checks_policy
+    error_message = "PRs must be up to date with main before merging."
   }
 }
 

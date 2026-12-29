@@ -33,6 +33,9 @@ resource "github_repository_ruleset" "main" {
     }
 
     required_status_checks {
+      # PRs must be up to date with main, so checks ran against what will land.
+      strict_required_status_checks_policy = true
+
       # Gate is the one tofu.yml check: it runs on every PR and fails if the plan failed.
       dynamic "required_check" {
         for_each = toset([
@@ -43,6 +46,7 @@ resource "github_repository_ruleset" "main" {
           "Security Scan",
           "Validate (.)",
           "Validate (bootstrap/ci)",
+          "Validate (bootstrap/identity)",
           "Validate (bootstrap/state)",
           "Validate (github)",
         ])
