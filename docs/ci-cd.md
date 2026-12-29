@@ -76,7 +76,7 @@ Weekly on Mondays, and on demand from the Actions tab, the `drift` job in `tofu.
 
 Each public hostname's TLS certificate must verify and expire in more than 21 days. In the weekly run, an expiring one opens or comments on a `TLS certificate expiring` issue (label `tls`), and a clean run closes it.
 
-Record contents are read from our Route 53 nameservers and the parent zone's servers, not public resolvers that cache for the TTL; HTTP checks retry 3 times, 20 s apart; SES DKIM verification and DNSSEC at the registry only warn after an apply (`SMOKE_MODE=deploy`) and fail in the weekly run. OpenTofu already waits for CloudFront deployments and Route 53 changes, so there are no extra sleeps.
+Record contents are read from our Route 53 nameservers and the parent zone's servers, not public resolvers that cache for the TTL; HTTP checks retry 3 times, 20 s apart; a parent server that times out 3 times is skipped with a warning, but a wrong answer, or no parent server answering, fails; SES DKIM verification and DNSSEC at the registry only warn after an apply (`SMOKE_MODE=deploy`) and fail in the weekly run. OpenTofu already waits for CloudFront deployments and Route 53 changes, so there are no extra sleeps.
 
 Run it locally with `elixir smoke/smoke_test.exs` (Erlang and Elixir from `.tool-versions`). Without credentials the mail checks are skipped, and without outputs the DNS checks that need them. With credentials: `tofu output -json > outputs.json && elixir smoke/smoke_test.exs` (or point `TOFU_OUTPUTS` at the file).
 

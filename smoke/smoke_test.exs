@@ -130,16 +130,43 @@ defmodule Smoke do
 
   # NS records for zone from each of its parent zone's servers, asked without recursion.
   def delegation(zone) do
-    for server <- parent_servers(zone), into: %{} do
+    each_parent(zone, fn server ->
       opts = [nameservers: [{ip(server), 53}], recurse: false, timeout: 5_000]
-      {:ok, msg} = :inet_res.resolve(~c"#{zone}", :in, :ns, opts)
 
-      ns =
-        for rr <- :inet_dns.msg(msg, :anlist) ++ :inet_dns.msg(msg, :nslist),
-            :inet_dns.rr(rr, :type) == :ns,
-            do: :inet_dns.rr(rr, :data)
+      with {:ok, msg} <- :inet_res.resolve(~c"#{zone}", :in, :ns, opts) do
+        ns =
+          for rr <- :inet_dns.msg(msg, :anlist) ++ :inet_dns.msg(msg, :nslist),
+              :inet_dns.rr(rr, :type) == :ns,
+              do: :inet_dns.rr(rr, :data)
 
-      {server, names(ns)}
+        {:ok, names(ns)}
+      end
+    end)
+  end
+
+  # Asks each of zone's parent servers. A server that times out 3 times is skipped
+  # with a warning, so one flaky registry server does not fail the run. A wrong answer
+  # or any other error still fails.
+  def each_parent(zone, fun) do
+    for server <- parent_servers(zone),
+        answer = ask(zone, server, fun),
+        answer != :unreachable,
+        into: %{},
+        do: {server, answer}
+  end
+
+  defp ask(zone, server, fun, attempt \\ 1) do
+    case fun.(server) do
+      {:ok, answer} ->
+        answer
+
+      {:error, :timeout} when attempt < 3 ->
+        Process.sleep(5_000)
+        ask(zone, server, fun, attempt + 1)
+
+      {:error, :timeout} ->
+        warn("#{server} did not answer for #{zone} after 3 tries, skipped")
+        :unreachable
     end
   end
 
@@ -166,10 +193,23 @@ defmodule Smoke do
 
   # DS records for zone from each of its parent zone's servers, asked without recursion.
   def parent_ds(zone) do
-    for server <- parent_servers(zone), into: %{} do
-      out = dig(:inet.ntoa(ip(server)), ["+norecurse", "+short", zone, "DS"])
-      {server, out |> String.split("\n", trim: true) |> Enum.map(&ds/1)}
-    end
+    each_parent(zone, fn server ->
+      args = [
+        "@#{:inet.ntoa(ip(server))}",
+        "+time=5",
+        "+tries=2",
+        "+norecurse",
+        "+short",
+        zone,
+        "DS"
+      ]
+
+      # dig exits 9 when the server did not answer.
+      case System.cmd("dig", args) do
+        {out, 0} -> {:ok, out |> String.split("\n", trim: true) |> Enum.map(&ds/1)}
+        {_, 9} -> {:error, :timeout}
+      end
+    end)
   end
 
   def dig(server \\ "1.1.1.1", args) do
@@ -325,7 +365,7 @@ defmodule SmokeTest do
     test "#{zone} delegation at the parent and 1.1.1.1 is route53_name_servers" do
       want = names(@outputs["route53_name_servers"][unquote(zone)])
       got = delegation(unquote(zone))
-      assert map_size(got) > 0
+      assert map_size(got) > 0, "no #{unquote(zone)} parent server answered"
       assert got == Map.new(got, fn {server, _} -> {server, want} end)
       assert names(lookup(unquote(zone), :ns)) == want
     end
@@ -337,7 +377,7 @@ defmodule SmokeTest do
 
       eventually("#{unquote(zone)} DS at the registry", fn ->
         got = parent_ds(unquote(zone))
-        assert map_size(got) > 0
+        assert map_size(got) > 0, "no #{unquote(zone)} parent server answered"
         assert Enum.reject(got, fn {_, ds} -> want in ds end) == []
       end)
     end
