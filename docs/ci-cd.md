@@ -21,6 +21,8 @@ How OpenTofu runs from GitHub Actions in this repo.
 
 The `main` ruleset in [github/](../github/README.md) requires `Gate` plus the `ci.yml` checks, which run on every PR. Those stay in `ci.yml` because they need no credentials, and the CI roles trust only `tofu.yml`.
 
+The ruleset also requires a PR to be up to date with `main` before merging, so the checks ran against what lands. Use "Update branch" or rebase; when a person does it, the push also runs the plan and `Gate`, which the tools job PRs need anyway.
+
 ## Tool versions
 
 `.tool-versions` holds every tool version: mise installs them in CI, `erlef/setup-beam` reads its Erlang and Elixir versions for the smoke tests, and the plan and apply jobs pass its OpenTofu version to dflook. `bootstrap/ci` and `github/` also set `required_version = "~> 1.13.0"` as a guard; bump that range in the same PR when `.tool-versions` moves to a new minor.
