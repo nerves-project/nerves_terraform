@@ -37,8 +37,18 @@ override_data {
 }
 
 override_data {
+  target = data.aws_iam_policy_document.admin_read
+  values = { json = "{\"Id\":\"admin_read\"}" }
+}
+
+override_data {
   target = data.terraform_remote_state.github
   values = { outputs = { repo_id = 1111111111 } }
+}
+
+override_data {
+  target = data.aws_iam_role.gha
+  values = { arn = "arn:aws:iam::415856811352:role/GHA" }
 }
 
 override_resource {
@@ -117,7 +127,13 @@ run "reads_are_scoped" {
       for s in concat(data.aws_iam_policy_document.read.statement, data.aws_iam_policy_document.plan.statement) : [
         for r in coalesce(s.resources, ["unscoped"]) :
         can(regex("^arn:aws:s3:::[^/*]+$", r)) ||
-        contains(["arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate", "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate.tflock", "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate"], r)
+        contains([
+          "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate",
+          "arn:aws:s3:::nerves-tofu-state/nerves/terraform.tfstate.tflock",
+          "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate",
+          "arn:aws:s3:::nerves-tofu-state/bootstrap/identity/terraform.tfstate",
+          "arn:aws:s3:::nerves-tofu-state/github/terraform.tfstate",
+        ], r)
       ]
       if anytrue([for a in s.actions : startswith(lower(a), "s3:")])
     ]))
@@ -428,8 +444,8 @@ run "cost_budget" {
   }
 }
 
-# The main config reads this module's outputs. CI must never write them.
-run "ci_state_is_read_only" {
+# CI reads the admin-applied states, never writes them.
+run "admin_state_is_read_only" {
   command = plan
 
   assert {
@@ -437,18 +453,76 @@ run "ci_state_is_read_only" {
       for s in concat(data.aws_iam_policy_document.plan.statement, data.aws_iam_policy_document.apply.statement) : [
         toset(s.actions) == toset(["s3:GetObject"])
       ]
-      if coalesce(s.effect, "Allow") == "Allow" && contains(coalesce(s.resources, []), "arn:aws:s3:::nerves-tofu-state/bootstrap/ci.tfstate")
+      if coalesce(s.effect, "Allow") == "Allow" && anytrue([for r in coalesce(s.resources, []) : startswith(r, "arn:aws:s3:::nerves-tofu-state/bootstrap/") || startswith(r, "arn:aws:s3:::nerves-tofu-state/github/")])
     ]))
-    error_message = "CI may only read the bootstrap/ci state."
+    error_message = "CI may only read the bootstrap/ and github/ states."
   }
 
   assert {
     condition = anytrue([
       for s in data.aws_iam_policy_document.apply.statement :
-      s.effect == "Deny" && try(contains(s.resources, "arn:aws:s3:::nerves-tofu-state/bootstrap/*"), false) &&
+      s.effect == "Deny" &&
+      try(toset(s.resources) == toset(["arn:aws:s3:::nerves-tofu-state/bootstrap/*", "arn:aws:s3:::nerves-tofu-state/github/*"]), false) &&
       try(contains(s.actions, "s3:PutObject*") && contains(s.actions, "s3:DeleteObject*"), false)
     ])
-    error_message = "Apply policy must Deny writes to the bootstrap/ state keys."
+    error_message = "Apply policy must Deny writes to the bootstrap/ and github/ state keys."
+  }
+}
+
+# The drift check of the admin-applied modules: plan role only, reads only.
+run "admin_reads_are_read_only" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role_policy.plan_admin_read.role == aws_iam_role.plan.id
+    error_message = "The admin read policy belongs on the plan role."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in data.aws_iam_policy_document.admin_read.statement : [
+        for a in s.actions :
+        coalesce(s.effect, "Allow") == "Allow" && s.not_actions == null && s.not_resources == null &&
+        can(regex("^(iam|kms|budgets|sso|identitystore):(Get|List|Describe|View)[A-Za-z]+$", a))
+      ]
+    ]))
+    error_message = "Admin read policy must be plain Allow Get, List, Describe or View actions, no wildcards."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in data.aws_iam_policy_document.admin_read.statement : [
+        for a in s.actions : contains(["iam:ListOpenIDConnectProviders", "sso:ListInstances"], a)
+      ] if contains(s.resources, "*")
+    ]))
+    error_message = "Only the account-wide list calls may target \"*\"."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.apply.statement :
+      s.effect == "Deny" && try(contains(s.actions, "sso:*") && contains(s.actions, "identitystore:*") && contains(s.resources, "*"), false)
+    ])
+    error_message = "Apply policy must Deny Identity Center."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.admin_read.statement :
+      toset(s.actions) == toset(["iam:GetRole"]) if contains(s.resources, "arn:aws:iam::415856811352:role/GHA")
+    ])
+    error_message = "The plan role may only GetRole on the GHA role."
+  }
+
+  # Plan role documents: no inline or attached policy reads on GHA, directly or via a wildcard.
+  assert {
+    condition = alltrue(flatten([
+      for s in concat(data.aws_iam_policy_document.plan.statement, data.aws_iam_policy_document.read.statement, data.aws_iam_policy_document.admin_read.statement) : [
+        for r in coalesce(s.resources, ["*"]) : r != "arn:aws:iam::415856811352:role/GHA" && !strcontains(r, "*")
+      ]
+      if anytrue([for a in s.actions : contains(["iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:GetPolicy", "iam:GetPolicyVersion"], a) || a == "iam:*" || a == "*"])
+    ]))
+    error_message = "CI must not read the GHA role's policies."
   }
 }
 

@@ -19,6 +19,12 @@ locals {
   state_key    = "${local.state_bucket}/nerves/terraform.tfstate"
   # This module's own state: the main config reads its outputs, never writes it.
   ci_state_key = "${local.state_bucket}/bootstrap/ci.tfstate"
+  # States the drift check reads to plan the admin-applied modules.
+  admin_state_keys = [
+    local.ci_state_key,
+    "${local.state_bucket}/bootstrap/identity/terraform.tfstate",
+    "${local.state_bucket}/github/terraform.tfstate",
+  ]
 
   # Buckets the main config manages.
   buckets = [
@@ -109,9 +115,9 @@ data "aws_iam_policy_document" "plan" {
     resources = ["${local.state_key}.tflock"]
   }
   statement {
-    sid       = "CiStateRead"
+    sid       = "AdminStateRead"
     actions   = ["s3:GetObject"]
-    resources = [local.ci_state_key]
+    resources = local.admin_state_keys
   }
 }
 
@@ -364,6 +370,91 @@ resource "aws_iam_role_policy" "plan" {
   name   = "nerves-terraform-plan"
   role   = aws_iam_role.plan.id
   policy = data.aws_iam_policy_document.plan.json
+}
+
+# Refresh reads for the drift check of bootstrap/ci and bootstrap/identity. Plan role only: the apply role denies IAM and identity.
+data "aws_iam_policy_document" "admin_read" {
+  statement {
+    sid       = "Unscoped"
+    actions   = ["iam:ListOpenIDConnectProviders", "sso:ListInstances"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "OidcProvider"
+    actions   = ["iam:GetOpenIDConnectProvider"]
+    resources = [data.aws_iam_openid_connect_provider.github.arn]
+  }
+  statement {
+    sid = "Roles"
+    actions = [
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListRolePolicies",
+      "iam:ListRoleTags",
+    ]
+    resources = [
+      aws_iam_role.plan.arn,
+      aws_iam_role.apply.arn,
+      aws_iam_role.mail_forwarder.arn,
+      aws_iam_role.dl_alerts.arn,
+    ]
+  }
+  # The data source only calls GetRole, which carries the tags. Not its policies.
+  statement {
+    sid       = "GhaRole"
+    actions   = ["iam:GetRole"]
+    resources = [data.aws_iam_role.gha.arn]
+  }
+  statement {
+    sid       = "ReadPolicy"
+    actions   = ["iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyTags"]
+    resources = [aws_iam_policy.read.arn]
+  }
+  statement {
+    sid       = "DnssecKeyConfig"
+    actions   = ["kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
+    resources = [aws_kms_key.dnssec.arn]
+  }
+  statement {
+    sid       = "Budget"
+    actions   = ["budgets:ViewBudget", "budgets:ListTagsForResource"]
+    resources = [aws_budgets_budget.monthly.arn]
+  }
+  statement {
+    sid = "PermissionSets"
+    actions = [
+      "sso:DescribePermissionSet",
+      "sso:GetInlinePolicyForPermissionSet",
+      "sso:ListAccountAssignments",
+      "sso:ListTagsForResource",
+    ]
+    resources = [
+      "arn:aws:sso:::instance/*",
+      "arn:aws:sso:::permissionSet/*/*",
+      "arn:aws:sso:::account/${local.account_id}",
+    ]
+  }
+  statement {
+    sid = "IdentityStore"
+    actions = [
+      "identitystore:DescribeGroup",
+      "identitystore:DescribeGroupMembership",
+      "identitystore:DescribeUser",
+    ]
+    resources = [
+      "arn:aws:identitystore::${local.account_id}:identitystore/*",
+      "arn:aws:identitystore:::group/*",
+      "arn:aws:identitystore:::membership/*",
+      "arn:aws:identitystore:::user/*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_admin_read" {
+  name   = "nerves-terraform-plan-admin-read"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.admin_read.json
 }
 
 resource "aws_iam_role" "apply" {
