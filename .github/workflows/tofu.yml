@@ -192,13 +192,14 @@ jobs:
         env:
           GITHUB_DOT_COM_TOKEN: ${{ github.token }}
 
+      # Matched by title: the admin modules' drift issues share the label.
       - name: Report Drift
         if: steps.check.outputs.failure-reason == 'changes-to-apply'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          issue=$(gh issue list --label drift --state open --json number --jq '.[0].number')
+          issue=$(gh issue list --label drift --state open --json number,title --jq 'map(select(.title == "Drift detected")) | .[0].number')
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "Still drifting: $RUN_URL"
           else
@@ -213,7 +214,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue list --label drift --state open --json number --jq '.[].number' |
+          gh issue list --label drift --state open --json number,title --jq '.[] | select(.title == "Drift detected") | .number' |
             xargs -r -I{} gh issue close {} --comment "No drift: $RUN_URL"
 
       - name: Smoke Test
@@ -245,6 +246,80 @@ jobs:
             gh issue create --title "TLS certificate expiring" --label tls \
               --body "$(cat "$REPORT")"$'\n\n'"$RUN_URL"
           fi
+
+      - name: Fail On Check Error
+        if: steps.check.outcome == 'failure' && steps.check.outputs.failure-reason != 'changes-to-apply'
+        run: exit 1
+
+  # The admin-applied modules, read-only with the plan role. github/ needs a GitHub admin token and bootstrap/state is local.
+  drift-admin:
+    name: Drift (${{ matrix.path }})
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        path: [bootstrap/ci, bootstrap/identity]
+    concurrency:
+      group: tofu-drift-${{ matrix.path }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        timeout-minutes: 1
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Read OpenTofu Version
+        run: awk '$1 == "opentofu" {print "OPENTOFU_VERSION=" $2}' .tool-versions >> "$GITHUB_ENV"
+
+      - name: OpenTofu Check
+        uses: dflook/tofu-check@f2df6c7eb3317b851fcb85fd4d49c93a14323531 # v3.1.3
+        id: check
+        continue-on-error: true
+        with:
+          path: ${{ matrix.path }}
+          variables: aws_profile = null
+        env:
+          GITHUB_DOT_COM_TOKEN: ${{ github.token }}
+
+      - name: Report Drift
+        if: steps.check.outputs.failure-reason == 'changes-to-apply'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MODULE: ${{ matrix.path }}
+          TITLE: "Drift detected: ${{ matrix.path }}"
+        run: |
+          issue=$(gh issue list --label drift --state open --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Still drifting: $RUN_URL"
+          else
+            gh label create drift --color D93F0B --description "Live AWS differs from main" --force
+            gh issue create --title "$TITLE" --label drift \
+              --body "\`tofu plan\` in \`$MODULE\` on \`main\` shows changes, so an admin apply is due: $RUN_URL"
+          fi
+
+      - name: Close Drift Issue
+        if: steps.check.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: "Drift detected: ${{ matrix.path }}"
+        run: |
+          gh issue list --label drift --state open --json number,title --jq '.[] | select(.title == env.TITLE) | .number' |
+            xargs -r -I{} gh issue close {} --comment "No drift: $RUN_URL"
 
       - name: Fail On Check Error
         if: steps.check.outcome == 'failure' && steps.check.outputs.failure-reason != 'changes-to-apply'
